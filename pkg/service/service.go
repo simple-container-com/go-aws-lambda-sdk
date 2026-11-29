@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -85,7 +87,7 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 	opts = append([]Option{WithVersion(os.Getenv(serviceVersionEnv))}, opts...)
 
 	routingType := os.Getenv(lambdaRoutingTypeEnv)
-	if routingType == "" && IsYandexCloudRuntime() {
+	if routingType == "" && (IsYandexCloudRuntime() || !IsLambdaRuntime()) {
 		// Yandex has no Lambda routing type — a Serverless Container is a plain
 		// HTTP server. Pick function-url so the router below still builds; the
 		// lambda start func it produces is never invoked, because Start() serves
@@ -288,7 +290,12 @@ func (s *service) GetMeta(ctx context.Context) ResultMeta {
 }
 
 func (s *service) Start() error {
-	if IsYandexCloudRuntime() {
+	mode, err := detectStartMode(s.localDebugMode)
+	if err != nil {
+		return err
+	}
+	switch mode {
+	case startModeYandex:
 		// A Serverless Container has no runtime API to register with: YC starts
 		// the image and sends it ordinary HTTP on $PORT. Scheduled invocations
 		// arrive the same way, wrapped in a trigger envelope — see
@@ -296,15 +303,50 @@ func (s *service) Start() error {
 		s.server.Handler = s.yandexTriggerHandler(s.server.Handler)
 		s.Logger().Infof(context.Background(), "starting yandex serverless container on %s...", s.server.Addr)
 		return s.server.ListenAndServe()
-	}
-	if s.localDebugMode {
+	case startModeLocalDebug:
 		return s.server.ListenAndServe()
-	} else {
+	case startModeHTTP:
+		s.Logger().Infof(context.Background(), "starting http server on %s (no lambda runtime api)...", s.server.Addr)
+		return s.serveHTTP()
+	default:
 		s.Logger().Infof(context.Background(), "starting lambda handler...")
 		lambda.Start(s.lambdaStartFunc)
 		s.Logger().Infof(context.Background(), "finished lambda handler...")
 		return nil
 	}
+}
+
+// serveHTTP serves until the service context is cancelled or the process gets
+// SIGTERM/SIGINT (Cloud Run sends SIGTERM before stopping an instance), then
+// drains in-flight requests.
+func (s *service) serveHTTP() error {
+	base := s.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx, stop := signal.NotifyContext(base, syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- s.server.ListenAndServe() }()
+
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
+	defer cancel()
+	if err := s.server.Shutdown(shutdownCtx); err != nil {
+		return errors.Wrap(err, "http server shutdown")
+	}
+	if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 func (s *service) Logger() logger.Logger {
