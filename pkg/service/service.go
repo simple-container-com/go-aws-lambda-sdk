@@ -11,9 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/aws/aws-lambda-go/events"
-	"github.com/aws/aws-lambda-go/lambda"
-	ginadapter "github.com/awslabs/aws-lambda-go-api-proxy/gin"
 	"github.com/gin-gonic/gin"
 	echoadapter "github.com/its-felix/aws-lambda-go-http-adapter/adapter"
 	echohandler "github.com/its-felix/aws-lambda-go-http-adapter/handler"
@@ -23,6 +20,10 @@ import (
 	echoSwagger "github.com/swaggo/echo-swagger"
 	swaggerfiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
+
+	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambda"
+	ginadapter "github.com/awslabs/aws-lambda-go-api-proxy/gin"
 
 	"github.com/simple-container-com/go-aws-lambda-sdk/pkg/awsutil"
 	"github.com/simple-container-com/go-aws-lambda-sdk/pkg/logger"

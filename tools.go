@@ -10,8 +10,9 @@
 package main
 
 import (
+	_ "mvdan.cc/gofumpt"
+
 	_ "github.com/golangci/golangci-lint/cmd/golangci-lint"
 	_ "github.com/swaggo/swag/cmd/swag"
 	_ "github.com/vektra/mockery/v2"
-	_ "mvdan.cc/gofumpt"
 )

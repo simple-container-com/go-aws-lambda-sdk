@@ -8,8 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/aws/aws-secretsmanager-caching-go/secretcache"
 	"github.com/pkg/errors"
+
+	"github.com/aws/aws-secretsmanager-caching-go/secretcache"
 )
 
 // secretsManagerArnPrefix marks an env value that is a reference to a secret
