@@ -207,8 +207,10 @@ func (w *withEchoFlusher) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	}
 }
 
+// Flush is a no-op only on the Lambda runtime, whose streaming writer
+// cannot flush; every HTTP-serving start mode flushes.
 func (w *withEchoFlusher) Flush() {
-	if w.localDebug {
+	if mode, err := detectStartMode(w.localDebug); err == nil && mode != startModeLambda {
 		w.c.Response().Flush()
 	}
 }

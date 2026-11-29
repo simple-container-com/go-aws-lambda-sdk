@@ -86,15 +86,7 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 
 	opts = append([]Option{WithVersion(os.Getenv(serviceVersionEnv))}, opts...)
 
-	routingType := os.Getenv(lambdaRoutingTypeEnv)
-	if routingType == "" && (IsYandexCloudRuntime() || !IsLambdaRuntime()) {
-		// Yandex has no Lambda routing type — a Serverless Container is a plain
-		// HTTP server. Pick function-url so the router below still builds; the
-		// lambda start func it produces is never invoked, because Start() serves
-		// HTTP rather than calling lambda.Start.
-		routingType = lambdaRoutingTypeFunctionUrl
-	}
-	opts = append([]Option{WithRoutingType(routingType)}, opts...)
+	opts = append([]Option{WithRoutingType(os.Getenv(lambdaRoutingTypeEnv))}, opts...)
 
 	if os.Getenv("REQUEST_DEBUG") != "" {
 		opts = append([]Option{WithRequestDebugMode()}, opts...)
@@ -135,6 +127,19 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 		opt(s)
 	}
 
+	// Outside Lambda Start serves HTTP, so the lambda start func built from
+	// the routing type is never invoked; function-url just lets the router
+	// build. Same start-mode resolution as Start, after options apply.
+	if s.routingType == "" {
+		if mode, err := detectStartMode(s.localDebugMode); err != nil || mode != startModeLambda {
+			s.routingType = lambdaRoutingTypeFunctionUrl
+		}
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	s.cancels = append(s.cancels, cancel)
+	s.ctx = ctx
+
 	// Vanilla escape hatch: a plain http.Handler owns routing, middleware,
 	// and auth. Skip the echo/gin router, SDK middleware, /api/status,
 	// swagger, and the RegisterRoutes requirement; just bind the handler to
@@ -144,8 +149,9 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 		// the empty-body normalisation the routers get from their middleware.
 		vanillaHandler := withNormalizedBody(s.vanillaHandler)
 		s.server = &http.Server{
-			Addr:    fmt.Sprintf("0.0.0.0:%s", lo.If(s.port != "", s.port).Else("8080")),
-			Handler: vanillaHandler,
+			Addr:              fmt.Sprintf("0.0.0.0:%s", lo.If(s.port != "", s.port).Else("8080")),
+			Handler:           vanillaHandler,
+			ReadHeaderTimeout: httpReadHeaderTimeout,
 		}
 		adapter := echoadapter.NewVanillaAdapter(vanillaHandler)
 		if s.useResponseStreaming {
@@ -211,8 +217,9 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 	}
 
 	s.server = &http.Server{
-		Addr:    fmt.Sprintf("0.0.0.0:%s", lo.If(s.port != "", s.port).Else("8080")),
-		Handler: router,
+		Addr:              fmt.Sprintf("0.0.0.0:%s", lo.If(s.port != "", s.port).Else("8080")),
+		Handler:           router,
+		ReadHeaderTimeout: httpReadHeaderTimeout,
 	}
 
 	s.skipAuthRoutes = append(s.skipAuthRoutes, "/api/status")
@@ -233,10 +240,6 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 	if err := s.registerRoutesCallback(s.httpRouter); err != nil {
 		return nil, errors.Wrapf(err, "failed to register routes")
 	}
-
-	ctx, cancel := context.WithCancel(ctx)
-	s.cancels = append(s.cancels, cancel)
-	s.ctx = ctx
 
 	return s, nil
 }
@@ -302,9 +305,9 @@ func (s *service) Start() error {
 		// yandexTriggerHandler.
 		s.server.Handler = s.yandexTriggerHandler(s.server.Handler)
 		s.Logger().Infof(context.Background(), "starting yandex serverless container on %s...", s.server.Addr)
-		return s.server.ListenAndServe()
+		return s.serveHTTP()
 	case startModeLocalDebug:
-		return s.server.ListenAndServe()
+		return s.serveHTTP()
 	case startModeHTTP:
 		s.Logger().Infof(context.Background(), "starting http server on %s (no lambda runtime api)...", s.server.Addr)
 		return s.serveHTTP()
@@ -337,6 +340,9 @@ func (s *service) serveHTTP() error {
 		}
 		return err
 	case <-ctx.Done():
+		// Restore default signal handling so a second SIGTERM/SIGINT
+		// during the drain terminates the process.
+		stop()
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
 	defer cancel()
