@@ -45,14 +45,14 @@ func TestResolveStartMode(t *testing.T) {
 
 func clearRuntimeEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{lambdaRuntimeAPIEnv, lambdaFunctionNameEnv, "LOCAL_DEBUG", cloudProviderEnv, lambdaRoutingTypeEnv, "API_KEY", "PORT"} {
+	for _, k := range []string{lambdaRuntimeAPIEnv, lambdaFunctionNameEnv, "LOCAL_DEBUG", cloudProviderEnv, lambdaRoutingTypeEnv, "API_KEY", "PORT", "SIMPLE_CONTAINER_AWS_LAMBDA_INVOKE_MODE"} {
 		t.Setenv(k, "")
 	}
 }
 
 func freePort(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp", "0.0.0.0:0")
 	require.NoError(t, err)
 	defer l.Close()
 	return fmt.Sprint(l.Addr().(*net.TCPAddr).Port)
@@ -82,6 +82,12 @@ func TestStart_ServesHTTPOutsideLambda(t *testing.T) {
 
 	var body string
 	require.Eventually(t, func() bool {
+		select {
+		case err := <-done:
+			require.NoError(t, err, "Start exited early")
+			require.FailNow(t, "Start exited early")
+		default:
+		}
 		resp, err := http.Get("http://127.0.0.1:" + port + "/ping")
 		if err != nil {
 			return false
