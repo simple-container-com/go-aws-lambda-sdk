@@ -12,6 +12,7 @@ const (
 	lambdaRuntimeAPIEnv   = "AWS_LAMBDA_RUNTIME_API"
 	lambdaFunctionNameEnv = "AWS_LAMBDA_FUNCTION_NAME"
 	httpShutdownTimeout   = 8 * time.Second
+	httpReadHeaderTimeout = 10 * time.Second
 	startModeLambda       = startMode("lambda")
 	startModeHTTP         = startMode("http")
 	startModeLocalDebug   = startMode("local-debug")
