@@ -83,7 +83,8 @@ If you add a new entry point that hands a request to caller code, normalise ther
 - Run `go run ./cmd/go-aws-lambda-sdk` for local testing
 
 ### Production Deployment
-- Service automatically detects Lambda environment
+- `Start()` picks the runtime: `SIMPLE_CONTAINER_CLOUD=yandex` serves HTTP with trigger unwrapping; `LOCAL_DEBUG=true` serves HTTP; `AWS_LAMBDA_RUNTIME_API` set starts the Lambda loop; otherwise (Cloud Run, plain containers) it serves HTTP on `$PORT` (default 8080) and drains on SIGTERM. `AWS_LAMBDA_FUNCTION_NAME` without `AWS_LAMBDA_RUNTIME_API` is refused.
+- Outside Lambda the routing type defaults to `function-url`, so `SIMPLE_CONTAINER_AWS_LAMBDA_ROUTING_TYPE` is only required on Lambda
 - Supports both API Gateway and Function URL routing
 - Integrates with AWS CloudWatch for logging
 
