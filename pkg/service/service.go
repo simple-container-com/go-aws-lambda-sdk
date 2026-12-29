@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -71,6 +70,7 @@ type service struct {
 	useResponseStreaming          bool
 	vanillaHandler                http.Handler
 	swaggerInstanceName           string
+	bindHost                      string
 }
 
 func New(ctx context.Context, opts ...Option) (Service, error) {
@@ -98,6 +98,9 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 	}
 	if os.Getenv("PORT") != "" {
 		opts = append([]Option{WithPort(os.Getenv("PORT"))}, opts...)
+	}
+	if host := os.Getenv(bindHostEnv); host != "" {
+		opts = append([]Option{WithBindHost(host)}, opts...)
 	}
 	if os.Getenv(lambdaSizeMbEnv) != "" {
 		sizeFloat, err := strconv.ParseFloat(os.Getenv(lambdaSizeMbEnv), 64)
@@ -150,7 +153,7 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 		// the empty-body normalisation the routers get from their middleware.
 		vanillaHandler := withNormalizedBody(s.vanillaHandler)
 		s.server = &http.Server{
-			Addr:              fmt.Sprintf("0.0.0.0:%s", lo.If(s.port != "", s.port).Else("8080")),
+			Addr:              s.listenAddr(),
 			Handler:           vanillaHandler,
 			ReadHeaderTimeout: httpReadHeaderTimeout,
 		}
@@ -218,7 +221,7 @@ func New(ctx context.Context, opts ...Option) (Service, error) {
 	}
 
 	s.server = &http.Server{
-		Addr:              fmt.Sprintf("0.0.0.0:%s", lo.If(s.port != "", s.port).Else("8080")),
+		Addr:              s.listenAddr(),
 		Handler:           router,
 		ReadHeaderTimeout: httpReadHeaderTimeout,
 	}
